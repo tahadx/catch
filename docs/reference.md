@@ -183,12 +183,17 @@ The manifest's schema lists only `bar` for `uiPlacement`; the Catch panel writes
 the other placements itself. Keep the manifest and panel in sync when changing
 this list.
 
-With `categories` on (the default), a finished file is filed under the download
-folder by its final filename extension, using the existing lowercase category
-names: `Video`, `Music`, `Documents`, `Compressed`, `Programs`, `Images`.
-Extensionless files and unknown extensions stay in the download folder itself.
-The table lives in `category_for()`; a server `Content-Disposition` filename is
-categorized too. Set `categories` to `off` to keep everything flat.
+With `categories` on (the default), a finished file is filed by its final
+filename suffix. The panel's **CATEGORIES** section edits the rule list: each
+rule has a name, a folder relative to the download folder, and the suffixes it
+owns (`mp4, mkv` or `tar.gz`, comma or space separated). First matching rule
+wins, so put a specific suffix before a general one. Folders may be nested
+(`Media/Films`) but cannot escape the download folder: absolute paths, `~` and
+`..` are rejected. Removing every rule, or an empty JSON list, files everything
+flat. Extensionless files and unknown suffixes stay in the download folder.
+A server `Content-Disposition` filename is categorized too. Set `categories` to
+`off` to bypass the rules for one process. The stored value is a JSON string
+such as `[{"name":"Manuals","dir":"Docs/Manuals","extensions":["pdf","epub"]}]`.
 
 ## Environment overrides
 
