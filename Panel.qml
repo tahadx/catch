@@ -2776,6 +2776,53 @@ Panel {
                       spacing: Style.spacing.xl
 
                       RowLayout {
+                        id: categoriesRow
+                        width: parent.width
+                        spacing: Style.spacing.xl
+
+                        Column {
+                          Layout.fillWidth: true
+                          spacing: Style.spacing.xs
+
+                          Text {
+                            text: "Sort downloads by file type"
+                            color: root.foreground
+                            font.family: root.fontFamily
+                            font.pixelSize: Style.font.body
+                          }
+
+                          Text {
+                            text: "video/ · music/ · documents/ · compressed/ · programs/ · images/"
+                            color: root.dim
+                            font.family: root.fontFamily
+                            font.pixelSize: Style.font.caption
+                            elide: Text.ElideRight
+                            width: parent.width
+                          }
+                        }
+
+                        PanelDropdown {
+                          id: categoriesDrop
+                          spaceItem: contentScroll
+                          spaceHeight: contentScroll.height
+                          Layout.preferredWidth: Style.space(140)
+                          Layout.preferredHeight: Style.space(30)
+                          Layout.alignment: Qt.AlignVCenter
+                          foreground: root.foreground
+                          accent: root.accent
+                          options: ["On", "Off"]
+                          value: String(root.setting("categories", "on")).toLowerCase() === "off" ? "Off" : "On"
+                          onPopupToggled: function (isOpen) {
+                            root.noteDropdown("categories", isOpen, function () { categoriesDrop.close() })
+                            if (!isOpen) keyCatcher.release()
+                          }
+                          onPicked: function (v) {
+                            root.writeSetting("categories", String(v).toLowerCase())
+                          }
+                        }
+                      }
+
+                      RowLayout {
                         id: parallelRow
                         width: parent.width
                         spacing: Style.spacing.xl

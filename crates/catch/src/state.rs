@@ -317,36 +317,66 @@ pub fn category_for(filename: &str) -> Option<&'static str> {
         return None;
     }
     Some(match ext.as_str() {
-        "mp4" | "mkv" | "avi" | "webm" | "mov" | "flv" | "m4v" => "video",
-        "mp3" | "flac" | "wav" | "m4a" | "ogg" | "aac" => "music",
-        "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "odt" => "documents",
-        "zip" | "rar" | "7z" | "tar" | "gz" | "bz2" | "xz" => "compressed",
-        "appimage" | "deb" | "rpm" | "sh" | "bin" | "exe" => "programs",
+        "mp4" | "mkv" | "avi" | "webm" | "mov" | "flv" | "m4v" | "mpeg" | "mpg" | "ts" => "video",
+        "mp3" | "flac" | "wav" | "m4a" | "m4b" | "ogg" | "opus" | "aac" | "wma" => "music",
+        "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "md" | "odt"
+        | "epub" | "csv" => "documents",
+        "zip" | "rar" | "7z" | "tar" | "gz" | "bz2" | "xz" | "zst" => "compressed",
+        "appimage" | "deb" | "rpm" | "sh" | "bin" | "exe" | "apk" | "flatpak" => "programs",
+        "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "svg" | "avif" | "heic" | "tiff" => {
+            "images"
+        }
         _ => return None,
     })
 }
 
-/// Type folders are off: everything lands flat in the download dir, so a file
-/// is where the panel says it is and nothing is filed away into documents/ or
-/// video/ behind the user's back. `CATCH_CATEGORIES=on` brings the folders
-/// back for anyone who wants them sorted; `dir_for` and `video_dir` keep the
-/// same shape either way, so nothing else has to know which mode is on.
+/// Type folders are on by default: files are parsed by their final extension
+/// and filed into a lowercase subfolder (video/, music/, documents/,
+/// compressed/, programs/, images/) so a downloads folder stays navigable.
+/// The widget setting `categories` turns this off; `CATCH_CATEGORIES=on|off`
+/// overrides it for one process. Unknown extensions always stay flat.
 pub fn categories_on() -> bool {
-    categories_from(std::env::var("CATCH_CATEGORIES").ok().as_deref())
+    let env = std::env::var("CATCH_CATEGORIES").ok();
+    categories_enabled(env.as_deref(), widget_categories())
+}
+
+fn widget_categories() -> Option<bool> {
+    let home = std::env::var_os("HOME")?;
+    let shell = std::path::PathBuf::from(home).join(".config/omarchy/shell.json");
+    let text = std::fs::read_to_string(shell).ok()?;
+    let value = serde_json::from_str::<serde_json::Value>(&text).ok()?;
+    let setting = find_widget_value(&value, "categories")?;
+    if let Some(on) = setting.as_bool() {
+        return Some(on);
+    }
+    let raw = setting.as_str()?;
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "on" | "true" | "1" | "yes" => Some(true),
+        "off" | "false" | "0" | "no" => Some(false),
+        _ => None,
+    }
 }
 
 /// The whole decision, without touching the process environment.
-fn categories_from(env: Option<&str>) -> bool {
-    match env {
-        Some(raw) => raw.trim().eq_ignore_ascii_case("on"),
-        None => false,
+fn categories_enabled(env: Option<&str>, widget: Option<bool>) -> bool {
+    if let Some(raw) = env {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "on" | "true" | "1" | "yes" => return true,
+            "off" | "false" | "0" | "no" => return false,
+            _ => {}
+        }
     }
+    widget.unwrap_or(true)
 }
 
 /// Download dir for a given filename: base dir plus the category folder
 /// when the extension matches one. Created on use.
 pub fn dir_for(base: &std::path::Path, filename: &str) -> PathBuf {
-    if categories_on() {
+    dir_for_enabled(base, filename, categories_on())
+}
+
+fn dir_for_enabled(base: &std::path::Path, filename: &str, on: bool) -> PathBuf {
+    if on {
         if let Some(cat) = category_for(filename) {
             return base.join(cat);
         }
@@ -1937,43 +1967,50 @@ mod tests {
     }
 
     #[test]
-    fn categories_are_lowercase_and_opt_out() {
+    fn categories_are_lowercase_and_exact() {
         assert_eq!(category_for("MOVIE.MP4"), Some("video"));
         assert_eq!(category_for("archive.tar.gz"), Some("compressed"));
         assert_eq!(category_for("noext"), None);
         assert_eq!(category_for("download-123"), None);
         assert_eq!(category_for(".hidden"), None);
         assert_eq!(category_for("weird.toolongext"), None);
-        // The table still classifies, but nothing files a download away
-        // unless CATCH_CATEGORIES=on (see dir_for_stays_flat...).
+    }
+
+    #[test]
+    fn categories_enabled_prefers_the_env_then_the_widget() {
+        assert!(categories_enabled(None, None));
+        assert!(categories_enabled(Some("on"), Some(false)));
+        assert!(!categories_enabled(Some("  OFF  "), Some(true)));
+        assert!(!categories_enabled(None, Some(false)));
+        assert!(categories_enabled(Some("junk"), Some(true)));
+    }
+
+    #[test]
+    fn dir_for_files_by_extension_when_enabled() {
+        let base = std::path::Path::new("/downloads");
+        assert_eq!(dir_for_enabled(base, "a.mp4", true), base.join("video"));
+        assert_eq!(dir_for_enabled(base, "a.mp3", true), base.join("music"));
+        assert_eq!(dir_for_enabled(base, "a.pdf", true), base.join("documents"));
         assert_eq!(
-            dir_for(&PathBuf::from("/dl"), "a.mp3"),
-            PathBuf::from("/dl")
+            dir_for_enabled(base, "a.zip", true),
+            base.join("compressed")
         );
+        assert_eq!(dir_for_enabled(base, "a.deb", true), base.join("programs"));
+        assert_eq!(dir_for_enabled(base, "a.png", true), base.join("images"));
+        assert_eq!(dir_for_enabled(base, "a.unknown", true), base);
     }
 
+    /// Flat mode must hand back the base directory for every known extension.
     #[test]
-    fn type_folders_are_off_until_asked_for() {
-        // Flat by default: a download lands in the download dir itself, not
-        // in documents/ or video/. CATCH_CATEGORIES=on is the only way to get
-        // the folders back.
-        assert!(!categories_from(None));
-        assert!(categories_from(Some("on")));
-        assert!(categories_from(Some("ON")));
-        assert!(!categories_from(Some("")));
-        assert!(!categories_from(Some("off")));
-        assert!(!categories_from(Some("  off  ")));
-    }
-
-    /// Flat is the default, so `dir_for` must hand back the base directory
-    /// for every extension a category table knows about.
-    #[test]
-    fn dir_for_stays_flat_without_the_env_opt_in() {
+    fn dir_for_stays_flat_when_disabled() {
         let base = std::path::Path::new("/downloads");
         for name in ["a.mp4", "a.mp3", "a.pdf", "a.zip", "a.deb", "a.png"] {
-            assert_eq!(dir_for(base, name), base, "{name} was filed away");
+            assert_eq!(
+                dir_for_enabled(base, name, false),
+                base,
+                "{name} was filed away"
+            );
         }
-        assert_eq!(video_dir(base), base);
     }
 }
 

@@ -24,6 +24,7 @@
       "catchCommand": "catch",
       "downloadDir": "",
       "maxParallel": 3,
+      "categories": "on",
       "segments": 4,
       "bwMode": "unlimited",
       "bwCapKb": 0,
@@ -58,6 +59,17 @@
         ],
         "defaultValue": 3,
         "description": "How many files download at once; the rest wait queued."
+      },
+      {
+        "key": "categories",
+        "type": "enum",
+        "label": "Sort downloads by file type",
+        "options": [
+          "on",
+          "off"
+        ],
+        "defaultValue": "on",
+        "description": "Parse the final filename extension and file downloads into video/, music/, documents/, compressed/, programs/ and images/. Unknown extensions stay in the download folder."
       },
       {
         "key": "segments",
