@@ -338,7 +338,7 @@ pub async fn download_entry(
         anyhow::bail!("download {id} is already {}", entry.status);
     }
 
-    let url = entry.url.clone();
+    let source_url = entry.url.clone();
     let recorded_name = sanitize_filename(&entry.filename);
     let recorded_bytes = entry.bytes;
     let recorded_total = entry.total;
@@ -360,6 +360,12 @@ pub async fn download_entry(
     if entry.status == Status::Downloading && worker_holds(entry.pid, id) {
         anyhow::bail!("{id} is already held by worker {}", entry.pid);
     }
+
+    // Mirrors are transport only: `source_url` stays the entry identity used
+    // by resume manifests, saved-file history and the row, while requests
+    // use the first mirror that answers. A dead mirror list therefore never
+    // changes what the user asked for.
+    let url = crate::mirror::pick(&source_url).await;
 
     // Category folder from the recorded name (server names re-resolve
     // per attempt below).
@@ -522,7 +528,7 @@ pub async fn download_entry(
                             }
                             crate::state::record_saved(
                                 state,
-                                &url,
+                                &source_url,
                                 &base,
                                 &dest,
                                 crate::state::DownloadKind::File,
@@ -546,7 +552,7 @@ pub async fn download_entry(
         let _ = std::fs::remove_file(&intent_path);
     }
 
-    if let Some(manifest) = segment::load_manifest(&part, &url)? {
+    if let Some(manifest) = segment::load_manifest(&part, &source_url)? {
         // Reconcile validators: prefer queue state, fall back to the
         // manifest (which may have survived a crash that lost the queue
         // update). The manifest must not silently lose its identity.
@@ -606,7 +612,7 @@ pub async fn download_entry(
                 segment::remove_manifest(&part);
                 return finish(Finish {
                     id,
-                    url: &url,
+                    url: &source_url,
                     dir: &dir,
                     dest_name: &dest_name,
                     part: &part,
@@ -905,7 +911,7 @@ pub async fn download_entry(
             if complete && part.exists() {
                 return finish(Finish {
                     id,
-                    url: &url,
+                    url: &source_url,
                     dir: &dir,
                     dest_name: &dest_name,
                     part: &part,
@@ -1010,7 +1016,7 @@ pub async fn download_entry(
                 let boundaries = segment::segment_ranges(total, n);
                 let manifest = segment::SegmentManifest {
                     version: segment::MANIFEST_VERSION,
-                    url: url.clone(),
+                    url: source_url.clone(),
                     total,
                     etag: progress.etag.clone(),
                     last_modified: progress.last_modified.clone(),
@@ -1082,7 +1088,7 @@ pub async fn download_entry(
                                 segment::remove_manifest(&part);
                                 return finish(Finish {
                                     id,
-                                    url: &url,
+                                    url: &source_url,
                                     dir: &dir,
                                     dest_name: &dest_name,
                                     part: &part,
@@ -1866,13 +1872,37 @@ pub(crate) async fn sha256_file(path: &std::path::Path) -> Result<String> {
 }
 
 /// Shared HTTP client. One per transfer for connection pooling and
-/// keep-alive; TLS verification is rustls' default: on.
+/// keep-alive. Verification is always on; the trust anchors come from the
+/// system store, with the bundled Mozilla roots as a last resort. That keeps
+/// a stock Arch box, a container without ca-certificates, and a machine with
+/// a local MITM CA all working.
 pub(crate) fn client() -> Result<reqwest::Client> {
     Ok(reqwest::Client::builder()
         .user_agent("catch/0.1 (omarchy download manager)")
         .connect_timeout(response_timeout())
         .tcp_keepalive(Duration::from_secs(30))
+        .use_preconfigured_tls(tls_config())
         .build()?)
+}
+
+fn tls_config() -> rustls::ClientConfig {
+    let mut roots = rustls::RootCertStore::empty();
+    let native = rustls_native_certs::load_native_certs();
+    let mut accepted = 0usize;
+    for cert in native.certs {
+        if roots.add(cert).is_ok() {
+            accepted += 1;
+        }
+    }
+    if accepted == 0 {
+        eprintln!(
+            "catch: no usable system certificates; falling back to the bundled Mozilla roots"
+        );
+        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    }
+    rustls::ClientConfig::builder()
+        .with_root_certificates(roots)
+        .with_no_client_auth()
 }
 
 /// What a probe of a URL says about the file it serves.

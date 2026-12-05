@@ -27,6 +27,7 @@
       "segments": 4,
       "bwMode": "unlimited",
       "bwCapKb": 0,
+      "mirrors": "[{\"kind\":\"github\",\"template\":\"https://gh-proxy.com/{url}\"},{\"kind\":\"huggingface\",\"template\":\"https://hf-mirror.com/{path}\"}]",
       "schedEnabled": "off",
       "schedStart": "02:00",
       "schedStop": "06:00",
@@ -89,6 +90,13 @@
         "label": "Bandwidth limit (KB/s, 0 = none)",
         "defaultValue": 0,
         "description": "Global download rate cap, shared by every running transfer."
+      },
+      {
+        "key": "mirrors",
+        "type": "string",
+        "label": "Mirror list (JSON: GitHub prefix / HuggingFace host)",
+        "defaultValue": "[{\"kind\":\"github\",\"template\":\"https://gh-proxy.com/{url}\"},{\"kind\":\"huggingface\",\"template\":\"https://hf-mirror.com/{path}\"}]",
+        "description": "Optional mirrors for GitHub release/source and HuggingFace resolve links. Edit the list in Catch settings; the queue keeps the original URL."
       },
       {
         "key": "schedEnabled",

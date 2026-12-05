@@ -37,6 +37,12 @@ Panel {
   property int cursorIndex: -1
   property var marked: ({})
   property bool showingSettings: false
+  // Optional transport mirrors. Empty by default only when the user has
+  // explicitly saved an empty list; the defaults below keep a fresh install
+  // useful without editing shell.json by hand.
+  readonly property string defaultMirrors: '[{"kind":"github","template":"https://gh-proxy.com/{url}"},{"kind":"huggingface","template":"https://hf-mirror.com/{path}"}]'
+  property var mirrorList: []
+  property string newMirrorKind: "github"
   // Where the panel opens: "bar" keeps the original popup under its icon;
   // top/center/left/right/bottom place it in the screen's available area.
   readonly property string uiPlacement: Model.placement(root.setting("uiPlacement", "bar"))
@@ -98,8 +104,64 @@ Panel {
 
   function toggleSettings() {
     root.hold()
+    if (!root.showingSettings) root.reloadMirrors()
     root.showingSettings = !root.showingSettings
   }
+
+  function parseMirrors(raw) {
+    var value = raw
+    if (typeof value === "string") {
+      try { value = JSON.parse(value) } catch (e) { return [] }
+    }
+    if (!Array.isArray(value)) return []
+    var out = []
+    for (var i = 0; i < value.length; i++) {
+      var item = value[i]
+      if (!item || (item.kind !== "github" && item.kind !== "huggingface")) continue
+      var template = String(item.template || "").trim()
+      if (!/^https?:\/\//.test(template)) continue
+      out.push({ kind: item.kind, template: template })
+    }
+    return out
+  }
+
+  function reloadMirrors() {
+    root.mirrorList = root.parseMirrors(root.setting("mirrors", root.defaultMirrors))
+  }
+
+  function saveMirrors(list) {
+    root.mirrorList = list
+    root.writeSetting("mirrors", JSON.stringify(list))
+  }
+
+  function addMirror(kind, template) {
+    template = String(template || "").trim()
+    if (!/^https?:\/\//.test(template)) {
+      root.actionError = "A mirror must start with http:// or https://"
+      errorTimer.restart()
+      return false
+    }
+    var list = root.mirrorList.slice()
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].kind === kind && list[i].template === template) {
+        root.actionError = "That mirror is already in the list."
+        errorTimer.restart()
+        return false
+      }
+    }
+    list.push({ kind: kind, template: template })
+    root.saveMirrors(list)
+    return true
+  }
+
+  function removeMirror(index) {
+    if (index < 0 || index >= root.mirrorList.length) return
+    var list = root.mirrorList.slice()
+    list.splice(index, 1)
+    root.saveMirrors(list)
+  }
+
+  Component.onCompleted: root.reloadMirrors()
 
   // URL arrives as an argument: content-scoped field ids are not visible
   // from root scope (see textEditing above).
@@ -2886,6 +2948,171 @@ Panel {
                             keyCatcher.release()
                           }
                         }
+                      }
+                    }
+                  }
+
+                  PanelSectionHeader {
+                    width: parent.width
+                    text: "MIRRORS"
+                    foreground: root.dim
+                    fontFamily: root.fontFamily
+                  }
+
+                  BorderSurface {
+                    width: parent.width
+                    radius: Style.cornerRadius
+                    color: Style.normalFillFor(root.foreground, root.accent)
+                    borderSpec: Border.controlSpec("normal", root.foreground, root.accent)
+                    implicitHeight: mirrorBody.implicitHeight + Style.spacing.xl * 2
+
+                    Column {
+                      id: mirrorBody
+                      anchors.left: parent.left
+                      anchors.right: parent.right
+                      anchors.top: parent.top
+                      anchors.margins: Style.spacing.xl
+                      spacing: Style.spacing.lg
+
+                      Text {
+                        width: parent.width
+                        textFormat: Text.PlainText
+                        text: "GitHub release/source and HuggingFace resolve links try these mirrors in order. The queue keeps the original URL; a dead mirror falls back to the original host."
+                        color: root.dim
+                        font.family: root.fontFamily
+                        font.pixelSize: Style.font.caption
+                        wrapMode: Text.Wrap
+                      }
+
+                      Repeater {
+                        model: root.mirrorList
+                        RowLayout {
+                          width: parent.width
+                          spacing: Style.spacing.md
+
+                          Text {
+                            Layout.preferredWidth: Style.space(104)
+                            textFormat: Text.PlainText
+                            text: modelData.kind === "github" ? "GitHub" : "HuggingFace"
+                            color: root.foreground
+                            font.family: root.fontFamily
+                            font.pixelSize: Style.font.body
+                          }
+
+                          Text {
+                            Layout.fillWidth: true
+                            textFormat: Text.PlainText
+                            text: modelData.template
+                            color: root.dim
+                            elide: Text.ElideMiddle
+                            font.family: root.fontFamily
+                            font.pixelSize: Style.font.caption
+                          }
+
+                          SolidButton {
+                            Layout.preferredHeight: Style.space(28)
+                            text: "Remove"
+                            onClicked: root.removeMirror(index)
+                          }
+                        }
+                      }
+
+                      Text {
+                        width: parent.width
+                        visible: root.mirrorList.length === 0
+                        textFormat: Text.PlainText
+                        text: "No mirrors — links go straight to the original host."
+                        color: root.dim
+                        font.family: root.fontFamily
+                        font.pixelSize: Style.font.caption
+                        wrapMode: Text.Wrap
+                      }
+
+                      RowLayout {
+                        width: parent.width
+                        spacing: Style.spacing.md
+
+                        PanelDropdown {
+                          id: mirrorKindDrop
+                          spaceItem: contentScroll
+                          spaceHeight: contentScroll.height
+                          Layout.preferredWidth: Style.space(128)
+                          Layout.preferredHeight: Style.space(30)
+                          Layout.alignment: Qt.AlignVCenter
+                          foreground: root.foreground
+                          accent: root.accent
+                          options: [
+                            { value: "github", label: "GitHub" },
+                            { value: "huggingface", label: "HuggingFace" }
+                          ]
+                          value: root.newMirrorKind
+                          onPopupToggled: function (isOpen) {
+                            root.noteDropdown("mirrorKind", isOpen, function () { mirrorKindDrop.close() })
+                            if (!isOpen) keyCatcher.release()
+                          }
+                          onPicked: function (v) { root.newMirrorKind = v }
+                        }
+
+                        BorderSurface {
+                          Layout.fillWidth: true
+                          Layout.preferredHeight: Style.space(40)
+                          radius: root.fieldRadius
+                          clip: true
+                          color: mirrorField.activeFocus
+                            ? Style.focusFillFor(root.foreground, root.accent)
+                            : Style.controlFill(false, false, root.foreground, root.accent)
+                          borderSpec: Border.controlSpec(mirrorField.activeFocus ? "focus" : "normal", root.foreground, root.accent)
+
+                          TextField {
+                            id: mirrorField
+                            anchors.left: parent.left
+                            anchors.leftMargin: Style.spacing.lg + parent.borderLeft
+                            anchors.right: parent.right
+                            anchors.rightMargin: Style.spacing.sm
+                            anchors.verticalCenter: parent.verticalCenter
+                            height: parent.height - Style.spacing.sm
+                            foreground: root.foreground
+                            accent: root.accent
+                            font.family: root.fontFamily
+                            horizontalPadding: 0
+                            verticalPadding: 0
+                            placeholderTextColor: root.dim
+                            placeholderText: "https://mirror.example/{url}"
+                            background: Item {}
+                            text: ""
+                            Keys.onEscapePressed: function (event) {
+                              keyCatcher.release()
+                              event.accepted = true
+                            }
+                            Keys.onPressed: function (event) {
+                              keyCatcher.fieldKey(mirrorField, event)
+                            }
+                            onActiveFocusChanged: keyCatcher.syncEditing()
+                            onAccepted: {
+                              if (root.addMirror(root.newMirrorKind, mirrorField.text)) mirrorField.text = ""
+                              keyCatcher.release()
+                            }
+                          }
+                        }
+
+                        SolidButton {
+                          Layout.preferredHeight: Style.space(40)
+                          text: "Add"
+                          onClicked: {
+                            if (root.addMirror(root.newMirrorKind, mirrorField.text)) mirrorField.text = ""
+                            keyCatcher.release()
+                          }
+                        }
+                      }
+
+                      Text {
+                        width: parent.width
+                        textFormat: Text.PlainText
+                        text: "Use {url} for the whole link or {path} for the path after the host. A bare base URL gets the right placeholder for its type."
+                        color: root.dim
+                        font.family: root.fontFamily
+                        font.pixelSize: Style.font.caption
+                        wrapMode: Text.Wrap
                       }
                     }
                   }
