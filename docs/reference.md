@@ -168,6 +168,7 @@ transfer. The gear icon or `s` opens the panel settings.
 | --- | --- | --- |
 | `downloadDir` | empty | Empty uses `$XDG_DOWNLOAD_DIR/catch`, else `~/Downloads/catch`. `~` expands. |
 | `maxParallel` | `3` | `1`, `3`, `5`, `10` |
+| `categories` | `on` | `on` or `off`; file downloads by final filename extension |
 | `segments` | `4` | `1`, `2`, `4`, `8`; `1` disables segmented downloads |
 | `bwMode` | `unlimited` | `unlimited`, `balanced`, `low`; shapes the connection budget |
 | `bwCapKb` | `0` | Global cap in KB/s; `0` means no cap |
@@ -181,9 +182,12 @@ The manifest's schema lists only `bar` for `uiPlacement`; the Catch panel writes
 the other placements itself. Keep the manifest and panel in sync when changing
 this list.
 
-`CATCH_CATEGORIES=on` sorts finished files into type folders (`video`, `music`,
-`documents`, `compressed`, `programs`). It is off by default so a file is where
-the panel says it is.
+With `categories` on (the default), a finished file is filed under the download
+folder by its final filename extension, using the existing lowercase category
+names: `video`, `music`, `documents`, `compressed`, `programs`, `images`.
+Extensionless files and unknown extensions stay in the download folder itself.
+The table lives in `category_for()`; a server `Content-Disposition` filename is
+categorized too. Set `categories` to `off` to keep everything flat.
 
 ## Environment overrides
 
@@ -200,7 +204,7 @@ these values.
 | `CATCH_MAX_PER_HOST` | global budget | Per-host connection ceiling (1–64) |
 | `CATCH_SEGMENT_MIN_BYTES` | 33554432 (32 MiB) | Smallest file eligible for segmentation |
 | `CATCH_SEGMENT_MIN_PIECE` | 8388608 (8 MiB) | Target segment size |
-| `CATCH_CATEGORIES` | off | `on` sorts files into type folders |
+| `CATCH_CATEGORIES` | on | `on`/`off`; overrides the `categories` widget setting |
 | `CATCH_STALL_SECS` | `60` | Body stall timeout before reconnecting |
 | `CATCH_RESPONSE_SECS` | `30` | Connect/response-header timeout |
 | `CATCH_MAX_ATTEMPTS` | `4` | Connection attempts per transfer |
