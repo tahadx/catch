@@ -2,6 +2,7 @@ mod conns;
 mod download;
 mod drain;
 mod install;
+mod mirror;
 mod native_host;
 mod schedule;
 mod segment;

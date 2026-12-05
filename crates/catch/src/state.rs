@@ -126,7 +126,7 @@ pub struct Download {
 /// second copy instead of asking.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SavedFile {
-    /// Path relative to the download dir: "clip.webm", "video/clip.webm".
+    /// Path relative to the download dir: "clip.webm", "Video/clip.webm".
     pub path: String,
     #[serde(default)]
     pub kind: DownloadKind,
@@ -148,7 +148,7 @@ pub struct Ask {
     pub filename: String,
     #[serde(default)]
     pub kind: DownloadKind,
-    /// Path relative to the download dir ("programs/app.apk").
+    /// Path relative to the download dir ("Programs/app.apk").
     #[serde(default)]
     pub path: String,
     #[serde(default)]
@@ -309,57 +309,282 @@ pub fn default_download_dir() -> PathBuf {
     }
 }
 
-/// File-extension → category folder (always lowercase). Unknown
-/// extensions return None and stay flat in the download dir.
-pub fn category_for(filename: &str) -> Option<&'static str> {
-    let ext = filename.rsplit('.').next()?.to_lowercase();
-    if !filename.contains('.') || ext.is_empty() {
+/// One user-visible category: a name, a folder under the download base, and
+/// the filename suffixes it owns. Rules are checked in order, first match wins.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CategoryRule {
+    pub name: String,
+    pub dir: String,
+    pub extensions: Vec<String>,
+}
+
+fn rule(name: &str, dir: &str, extensions: &[&str]) -> CategoryRule {
+    CategoryRule {
+        name: name.to_string(),
+        dir: dir.to_string(),
+        extensions: extensions.iter().map(|e| e.to_string()).collect(),
+    }
+}
+
+/// The six folders Catch has always used. Also the panel's reset target.
+pub fn default_category_rules() -> Vec<CategoryRule> {
+    vec![
+        rule(
+            "Video",
+            "Video",
+            &[
+                "mp4", "mkv", "avi", "webm", "mov", "flv", "m4v", "mpeg", "mpg", "ts",
+            ],
+        ),
+        rule(
+            "Music",
+            "Music",
+            &[
+                "mp3", "flac", "wav", "m4a", "m4b", "ogg", "opus", "aac", "wma",
+            ],
+        ),
+        rule(
+            "Documents",
+            "Documents",
+            &[
+                "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "odt", "epub",
+                "csv",
+            ],
+        ),
+        rule(
+            "Compressed",
+            "Compressed",
+            &["zip", "rar", "7z", "tar", "gz", "bz2", "xz", "zst"],
+        ),
+        rule(
+            "Programs",
+            "Programs",
+            &[
+                "appimage", "deb", "rpm", "sh", "bin", "exe", "apk", "flatpak",
+            ],
+        ),
+        rule(
+            "Images",
+            "Images",
+            &[
+                "jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "avif", "heic", "tiff",
+            ],
+        ),
+    ]
+}
+
+/// Settings-aware rules. `CATCH_CATEGORY_RULES` overrides the widget setting;
+/// an explicit empty list means "file everything flat".
+pub fn category_rules() -> Vec<CategoryRule> {
+    if let Ok(raw) = std::env::var("CATCH_CATEGORY_RULES") {
+        if let Some(rules) = parse_category_rules(&serde_json::Value::String(raw)) {
+            return rules;
+        }
+    }
+    if let Some(value) = widget_setting("categoryRules") {
+        if let Some(rules) = parse_category_rules(&value) {
+            return rules;
+        }
+    }
+    default_category_rules()
+}
+
+fn widget_setting(key: &str) -> Option<serde_json::Value> {
+    let home = std::env::var_os("HOME")?;
+    let shell = std::path::PathBuf::from(home).join(".config/omarchy/shell.json");
+    let text = std::fs::read_to_string(shell).ok()?;
+    let value = serde_json::from_str::<serde_json::Value>(&text).ok()?;
+    find_widget_value(&value, key).cloned()
+}
+
+/// Keep category folders inside the download base. `..`, absolute paths and
+/// `~` are rejected: state stores paths relative to the base, so a category
+/// that escapes it would make every later lookup ambiguous.
+fn safe_category_dir(raw: &str, fallback: &str) -> String {
+    fn clean(value: &str) -> Option<String> {
+        let value = value.trim();
+        if value.starts_with('/') || value.starts_with('~') || value.contains('\\') {
+            return None;
+        }
+        let mut parts = Vec::new();
+        for part in value.split('/') {
+            let part = part.trim();
+            if part.is_empty() || part == "." || part == ".." {
+                return None;
+            }
+            parts.push(part);
+        }
+        Some(parts.join("/"))
+    }
+    let fallback = clean(fallback).unwrap_or_else(|| "Category".to_string());
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return fallback;
+    }
+    clean(raw).unwrap_or(fallback)
+}
+
+fn clean_extension(raw: &str) -> Option<String> {
+    let ext = raw.trim().trim_start_matches('.').to_ascii_lowercase();
+    if ext.is_empty()
+        || ext.contains('/')
+        || ext.contains('\\')
+        || ext.contains(char::is_whitespace)
+        || ext == ".."
+    {
         return None;
     }
-    Some(match ext.as_str() {
-        "mp4" | "mkv" | "avi" | "webm" | "mov" | "flv" | "m4v" => "video",
-        "mp3" | "flac" | "wav" | "m4a" | "ogg" | "aac" => "music",
-        "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "odt" => "documents",
-        "zip" | "rar" | "7z" | "tar" | "gz" | "bz2" | "xz" => "compressed",
-        "appimage" | "deb" | "rpm" | "sh" | "bin" | "exe" => "programs",
-        _ => return None,
+    Some(ext)
+}
+
+fn parse_category_rules(value: &serde_json::Value) -> Option<Vec<CategoryRule>> {
+    let value = match value {
+        serde_json::Value::String(raw) => serde_json::from_str::<serde_json::Value>(raw).ok()?,
+        other => other.clone(),
+    };
+    let array = value.as_array()?;
+    let mut rules = Vec::new();
+    for item in array {
+        let object = item.as_object()?;
+        let name = object.get("name")?.as_str()?.trim();
+        if name.is_empty() {
+            continue;
+        }
+        let dir = object
+            .get("dir")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(name);
+        let mut extensions = Vec::new();
+        match object.get("extensions") {
+            Some(serde_json::Value::Array(items)) => {
+                for item in items {
+                    if let Some(ext) = item.as_str().and_then(clean_extension) {
+                        if !extensions.contains(&ext) {
+                            extensions.push(ext);
+                        }
+                    }
+                }
+            }
+            Some(serde_json::Value::String(raw)) => {
+                for item in raw.split([' ', ',', ';', '\t', '\n']) {
+                    if let Some(ext) = clean_extension(item) {
+                        if !extensions.contains(&ext) {
+                            extensions.push(ext);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        rules.push(CategoryRule {
+            name: name.to_string(),
+            dir: safe_category_dir(dir, name),
+            extensions,
+        });
+    }
+    Some(rules)
+}
+
+fn category_for_rules<'a>(filename: &str, rules: &'a [CategoryRule]) -> Option<&'a CategoryRule> {
+    if !filename.contains('.') || filename.ends_with('.') {
+        return None;
+    }
+    let lower = filename.to_ascii_lowercase();
+    rules.iter().find(|rule| {
+        rule.extensions
+            .iter()
+            .any(|ext| lower.ends_with(&format!(".{ext}")))
     })
 }
 
-/// Type folders are off: everything lands flat in the download dir, so a file
-/// is where the panel says it is and nothing is filed away into documents/ or
-/// video/ behind the user's back. `CATCH_CATEGORIES=on` brings the folders
-/// back for anyone who wants them sorted; `dir_for` and `video_dir` keep the
-/// same shape either way, so nothing else has to know which mode is on.
+/// Default rules only, kept for tests and callers that do not read settings.
+#[cfg(test)]
+pub fn category_for(filename: &str) -> Option<String> {
+    category_for_rules(filename, &default_category_rules()).map(|rule| rule.name.clone())
+}
+
+/// Type folders are on by default: files are parsed by their final extension
+/// and filed into a subfolder. The widget setting `categories` turns this off;
+/// `CATCH_CATEGORIES=on|off` overrides it for one process.
 pub fn categories_on() -> bool {
-    categories_from(std::env::var("CATCH_CATEGORIES").ok().as_deref())
+    let env = std::env::var("CATCH_CATEGORIES").ok();
+    categories_enabled(env.as_deref(), widget_categories())
+}
+
+fn widget_categories() -> Option<bool> {
+    let setting = widget_setting("categories")?;
+    if let Some(on) = setting.as_bool() {
+        return Some(on);
+    }
+    let raw = setting.as_str()?;
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "on" | "true" | "1" | "yes" => Some(true),
+        "off" | "false" | "0" | "no" => Some(false),
+        _ => None,
+    }
 }
 
 /// The whole decision, without touching the process environment.
-fn categories_from(env: Option<&str>) -> bool {
-    match env {
-        Some(raw) => raw.trim().eq_ignore_ascii_case("on"),
-        None => false,
-    }
-}
-
-/// Download dir for a given filename: base dir plus the category folder
-/// when the extension matches one. Created on use.
-pub fn dir_for(base: &std::path::Path, filename: &str) -> PathBuf {
-    if categories_on() {
-        if let Some(cat) = category_for(filename) {
-            return base.join(cat);
+fn categories_enabled(env: Option<&str>, widget: Option<bool>) -> bool {
+    if let Some(raw) = env {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "on" | "true" | "1" | "yes" => return true,
+            "off" | "false" | "0" | "no" => return false,
+            _ => {}
         }
     }
-    base.to_path_buf()
+    widget.unwrap_or(true)
 }
 
-/// Video download dir: the video folder when categories are on.
-pub fn video_dir(base: &std::path::Path) -> PathBuf {
-    if categories_on() {
-        base.join("video")
+fn dir_for_rules(base: &std::path::Path, filename: &str, rules: &[CategoryRule]) -> PathBuf {
+    match category_for_rules(filename, rules) {
+        Some(rule) => base.join(&rule.dir),
+        None => base.to_path_buf(),
+    }
+}
+
+/// Download dir for a given filename: base dir plus the matching category
+/// folder when the extension is claimed by a rule. Created on use.
+pub fn dir_for(base: &std::path::Path, filename: &str) -> PathBuf {
+    let rules = if categories_on() {
+        category_rules()
     } else {
-        base.to_path_buf()
+        Vec::new()
+    };
+    dir_for_rules(base, filename, &rules)
+}
+
+#[cfg(test)]
+fn dir_for_enabled(base: &std::path::Path, filename: &str, on: bool) -> PathBuf {
+    let rules = if on {
+        default_category_rules()
+    } else {
+        Vec::new()
+    };
+    dir_for_rules(base, filename, &rules)
+}
+
+/// Video download dir. Prefer the rule that owns mp4, so renaming the Video
+/// category does not strand yt-dlp downloads; fall back to the rule still
+/// named Video, then to the base.
+pub fn video_dir(base: &std::path::Path) -> PathBuf {
+    if !categories_on() {
+        return base.to_path_buf();
+    }
+    video_dir_rules(base, &category_rules())
+}
+
+fn video_dir_rules(base: &std::path::Path, rules: &[CategoryRule]) -> PathBuf {
+    let by_suffix = dir_for_rules(base, "video.mp4", rules);
+    if by_suffix != base {
+        return by_suffix;
+    }
+    match rules
+        .iter()
+        .find(|rule| rule.name.eq_ignore_ascii_case("Video"))
+    {
+        Some(rule) => base.join(&rule.dir),
+        None => base.to_path_buf(),
     }
 }
 
@@ -1873,43 +2098,44 @@ mod tests {
     #[test]
     fn categories_match_spec_table() {
         for (file, cat) in [
-            ("a.mp4", "video"),
-            ("a.mkv", "video"),
-            ("a.avi", "video"),
-            ("a.webm", "video"),
-            ("a.mov", "video"),
-            ("a.flv", "video"),
-            ("a.m4v", "video"),
-            ("a.mp3", "music"),
-            ("a.flac", "music"),
-            ("a.wav", "music"),
-            ("a.m4a", "music"),
-            ("a.ogg", "music"),
-            ("a.aac", "music"),
-            ("a.pdf", "documents"),
-            ("a.doc", "documents"),
-            ("a.docx", "documents"),
-            ("a.xls", "documents"),
-            ("a.xlsx", "documents"),
-            ("a.ppt", "documents"),
-            ("a.pptx", "documents"),
-            ("a.txt", "documents"),
-            ("a.odt", "documents"),
-            ("a.zip", "compressed"),
-            ("a.rar", "compressed"),
-            ("a.7z", "compressed"),
-            ("a.tar", "compressed"),
-            ("a.gz", "compressed"),
-            ("a.bz2", "compressed"),
-            ("a.xz", "compressed"),
-            ("a.AppImage", "programs"),
-            ("a.deb", "programs"),
-            ("a.rpm", "programs"),
-            ("a.sh", "programs"),
-            ("a.bin", "programs"),
-            ("a.exe", "programs"),
+            ("a.mp4", "Video"),
+            ("a.mkv", "Video"),
+            ("a.avi", "Video"),
+            ("a.webm", "Video"),
+            ("a.mov", "Video"),
+            ("a.flv", "Video"),
+            ("a.m4v", "Video"),
+            ("a.mp3", "Music"),
+            ("a.flac", "Music"),
+            ("a.wav", "Music"),
+            ("a.m4a", "Music"),
+            ("a.ogg", "Music"),
+            ("a.aac", "Music"),
+            ("a.pdf", "Documents"),
+            ("a.doc", "Documents"),
+            ("a.docx", "Documents"),
+            ("a.xls", "Documents"),
+            ("a.xlsx", "Documents"),
+            ("a.ppt", "Documents"),
+            ("a.pptx", "Documents"),
+            ("a.txt", "Documents"),
+            ("a.odt", "Documents"),
+            ("a.zip", "Compressed"),
+            ("a.rar", "Compressed"),
+            ("a.7z", "Compressed"),
+            ("a.tar", "Compressed"),
+            ("a.gz", "Compressed"),
+            ("a.bz2", "Compressed"),
+            ("a.xz", "Compressed"),
+            ("a.AppImage", "Programs"),
+            ("a.deb", "Programs"),
+            ("a.rpm", "Programs"),
+            ("a.sh", "Programs"),
+            ("a.bin", "Programs"),
+            ("a.exe", "Programs"),
+            ("a.png", "Images"),
         ] {
-            assert_eq!(category_for(file), Some(cat), "file: {file}");
+            assert_eq!(category_for(file), Some(cat.to_string()), "file: {file}");
         }
     }
 
@@ -1937,43 +2163,117 @@ mod tests {
     }
 
     #[test]
-    fn categories_are_lowercase_and_opt_out() {
-        assert_eq!(category_for("MOVIE.MP4"), Some("video"));
-        assert_eq!(category_for("archive.tar.gz"), Some("compressed"));
+    fn categories_are_capitalized_and_exact() {
+        assert_eq!(category_for("MOVIE.MP4"), Some("Video".to_string()));
+        assert_eq!(
+            category_for("archive.tar.gz"),
+            Some("Compressed".to_string())
+        );
         assert_eq!(category_for("noext"), None);
         assert_eq!(category_for("download-123"), None);
         assert_eq!(category_for(".hidden"), None);
         assert_eq!(category_for("weird.toolongext"), None);
-        // The table still classifies, but nothing files a download away
-        // unless CATCH_CATEGORIES=on (see dir_for_stays_flat...).
+    }
+
+    #[test]
+    fn custom_category_rules_use_suffixes_and_dirs() {
+        let rules = parse_category_rules(&serde_json::json!([
+            {"name":"Films","dir":"Media/Films","extensions":["mkv","mp4"]},
+            {"name":"Archives","dir":"","extensions":["tar.gz","zip"]}
+        ]))
+        .unwrap();
+        let base = std::path::Path::new("/downloads");
         assert_eq!(
-            dir_for(&PathBuf::from("/dl"), "a.mp3"),
-            PathBuf::from("/dl")
+            dir_for_rules(base, "movie.MKV", &rules),
+            base.join("Media/Films")
+        );
+        assert_eq!(
+            dir_for_rules(base, "backup.tar.gz", &rules),
+            base.join("Archives")
+        );
+        assert_eq!(dir_for_rules(base, "plain.bin", &rules), base);
+    }
+
+    #[test]
+    fn video_dir_follows_the_mp4_rule_even_after_rename() {
+        let rules = parse_category_rules(&serde_json::json!([
+            {"name":"Movies","dir":"Media/Movies","extensions":["mp4","mkv"]}
+        ]))
+        .unwrap();
+        assert_eq!(
+            video_dir_rules(std::path::Path::new("/downloads"), &rules),
+            std::path::Path::new("/downloads/Media/Movies")
         );
     }
 
     #[test]
-    fn type_folders_are_off_until_asked_for() {
-        // Flat by default: a download lands in the download dir itself, not
-        // in documents/ or video/. CATCH_CATEGORIES=on is the only way to get
-        // the folders back.
-        assert!(!categories_from(None));
-        assert!(categories_from(Some("on")));
-        assert!(categories_from(Some("ON")));
-        assert!(!categories_from(Some("")));
-        assert!(!categories_from(Some("off")));
-        assert!(!categories_from(Some("  off  ")));
+    fn category_dirs_cannot_escape_the_download_base() {
+        let rules = parse_category_rules(&serde_json::json!([
+            {"name":"Safe","dir":"../outside","extensions":["mp4"]},
+            {"name":"AlsoSafe","dir":"/absolute","extensions":["mp3"]},
+            {"name":"Tilde","dir":"~/Music","extensions":["flac"]},
+            {"name":"../Escape","dir":"","extensions":["wav"]}
+        ]))
+        .unwrap();
+        let base = std::path::Path::new("/downloads");
+        for (name, folder) in [
+            ("a.mp4", "Safe"),
+            ("a.mp3", "AlsoSafe"),
+            ("a.flac", "Tilde"),
+            ("a.wav", "Category"),
+        ] {
+            assert_eq!(dir_for_rules(base, name, &rules), base.join(folder));
+        }
     }
 
-    /// Flat is the default, so `dir_for` must hand back the base directory
-    /// for every extension a category table knows about.
     #[test]
-    fn dir_for_stays_flat_without_the_env_opt_in() {
+    fn an_explicit_empty_rule_list_files_everything_flat() {
+        let rules = parse_category_rules(&serde_json::json!("[]")).unwrap();
+        assert!(rules.is_empty());
+        let base = std::path::Path::new("/downloads");
+        assert_eq!(dir_for_rules(base, "a.mp4", &rules), base);
+    }
+
+    #[test]
+    fn malformed_rule_lists_fall_back_to_defaults() {
+        assert!(parse_category_rules(&serde_json::json!("not json")).is_none());
+        assert!(parse_category_rules(&serde_json::json!({"name":"x"})).is_none());
+    }
+    #[test]
+    fn categories_enabled_prefers_the_env_then_the_widget() {
+        assert!(categories_enabled(None, None));
+        assert!(categories_enabled(Some("on"), Some(false)));
+        assert!(!categories_enabled(Some("  OFF  "), Some(true)));
+        assert!(!categories_enabled(None, Some(false)));
+        assert!(categories_enabled(Some("junk"), Some(true)));
+    }
+
+    #[test]
+    fn dir_for_files_by_extension_when_enabled() {
+        let base = std::path::Path::new("/downloads");
+        assert_eq!(dir_for_enabled(base, "a.mp4", true), base.join("Video"));
+        assert_eq!(dir_for_enabled(base, "a.mp3", true), base.join("Music"));
+        assert_eq!(dir_for_enabled(base, "a.pdf", true), base.join("Documents"));
+        assert_eq!(
+            dir_for_enabled(base, "a.zip", true),
+            base.join("Compressed")
+        );
+        assert_eq!(dir_for_enabled(base, "a.deb", true), base.join("Programs"));
+        assert_eq!(dir_for_enabled(base, "a.png", true), base.join("Images"));
+        assert_eq!(dir_for_enabled(base, "a.unknown", true), base);
+    }
+
+    /// Flat mode must hand back the base directory for every known extension.
+    #[test]
+    fn dir_for_stays_flat_when_disabled() {
         let base = std::path::Path::new("/downloads");
         for name in ["a.mp4", "a.mp3", "a.pdf", "a.zip", "a.deb", "a.png"] {
-            assert_eq!(dir_for(base, name), base, "{name} was filed away");
+            assert_eq!(
+                dir_for_enabled(base, name, false),
+                base,
+                "{name} was filed away"
+            );
         }
-        assert_eq!(video_dir(base), base);
     }
 }
 

@@ -76,6 +76,66 @@ fn header_connection_failure_then_retry_succeeds() {
 }
 
 #[test]
+fn category_setting_files_the_download_by_extension() {
+    let sb = Sandbox::new("category-folder");
+    let body = patterned(512, 7);
+    let serve = body.clone();
+    let server = Server::start(move |_req, _n| Reply::ok(serve.clone()));
+    let url = server.url("report.pdf");
+
+    let mut cmd = sb.cmd();
+    cmd.env("CATCH_CATEGORIES", "on")
+        .args(["add", &url, "--dir", &dir(&sb)]);
+    let out = run(cmd, Duration::from_secs(20));
+    assert!(
+        out.status.success(),
+        "add failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let filed = sb.base().join("Documents").join("report.pdf");
+    assert_eq!(
+        std::fs::read(&filed).unwrap(),
+        body,
+        "filed into Documents/"
+    );
+    assert!(
+        !sb.base().join("report.pdf").exists(),
+        "must not also land flat"
+    );
+}
+
+#[test]
+fn custom_category_rules_control_folder_and_suffix() {
+    let sb = Sandbox::new("custom-categories");
+    let body = patterned(512, 9);
+    let serve = body.clone();
+    let server = Server::start(move |_req, _n| Reply::ok(serve.clone()));
+    let url = server.url("manual.pdf");
+
+    let mut cmd = sb.cmd();
+    cmd.env("CATCH_CATEGORIES", "on")
+        .env(
+            "CATCH_CATEGORY_RULES",
+            r#"[{"name":"Manuals","dir":"Docs/Manuals","extensions":["pdf"]}]"#,
+        )
+        .args(["add", &url, "--dir", &dir(&sb)]);
+    let out = run(cmd, Duration::from_secs(20));
+    assert!(
+        out.status.success(),
+        "add failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let filed = sb.base().join("Docs/Manuals").join("manual.pdf");
+    assert_eq!(
+        std::fs::read(&filed).unwrap(),
+        body,
+        "filed into the custom rule folder"
+    );
+}
+
+#[test]
 fn login_wall_on_a_query_named_download_is_named_not_400() {
     let sb = Sandbox::new("login-wall");
     let server = Server::start(|req, _n| {
