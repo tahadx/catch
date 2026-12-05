@@ -169,6 +169,7 @@ transfer. The gear icon or `s` opens the panel settings.
 | `downloadDir` | empty | Empty uses `$XDG_DOWNLOAD_DIR/catch`, else `~/Downloads/catch`. `~` expands. |
 | `maxParallel` | `3` | `1`, `3`, `5`, `10` |
 | `categories` | `on` | `on` or `off`; file downloads by final filename extension |
+| `categoryRules` | six default folders | JSON list; each rule has `name`, `dir` (relative to the download folder) and `extensions` |
 | `segments` | `4` | `1`, `2`, `4`, `8`; `1` disables segmented downloads |
 | `bwMode` | `unlimited` | `unlimited`, `balanced`, `low`; shapes the connection budget |
 | `bwCapKb` | `0` | Global cap in KB/s; `0` means no cap |
@@ -205,6 +206,7 @@ these values.
 | `CATCH_SEGMENT_MIN_BYTES` | 33554432 (32 MiB) | Smallest file eligible for segmentation |
 | `CATCH_SEGMENT_MIN_PIECE` | 8388608 (8 MiB) | Target segment size |
 | `CATCH_CATEGORIES` | on | `on`/`off`; overrides the `categories` widget setting |
+| `CATCH_CATEGORY_RULES` | unset | JSON rule list; overrides `categoryRules` |
 | `CATCH_STALL_SECS` | `60` | Body stall timeout before reconnecting |
 | `CATCH_RESPONSE_SECS` | `30` | Connect/response-header timeout |
 | `CATCH_MAX_ATTEMPTS` | `4` | Connection attempts per transfer |

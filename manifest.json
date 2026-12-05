@@ -25,6 +25,7 @@
       "downloadDir": "",
       "maxParallel": 3,
       "categories": "on",
+      "categoryRules": "[{\"name\":\"Video\",\"dir\":\"Video\",\"extensions\":[\"mp4\",\"mkv\",\"avi\",\"webm\",\"mov\",\"flv\",\"m4v\",\"mpeg\",\"mpg\",\"ts\"]},{\"name\":\"Music\",\"dir\":\"Music\",\"extensions\":[\"mp3\",\"flac\",\"wav\",\"m4a\",\"m4b\",\"ogg\",\"opus\",\"aac\",\"wma\"]},{\"name\":\"Documents\",\"dir\":\"Documents\",\"extensions\":[\"pdf\",\"doc\",\"docx\",\"xls\",\"xlsx\",\"ppt\",\"pptx\",\"txt\",\"md\",\"odt\",\"epub\",\"csv\"]},{\"name\":\"Compressed\",\"dir\":\"Compressed\",\"extensions\":[\"zip\",\"rar\",\"7z\",\"tar\",\"gz\",\"bz2\",\"xz\",\"zst\"]},{\"name\":\"Programs\",\"dir\":\"Programs\",\"extensions\":[\"appimage\",\"deb\",\"rpm\",\"sh\",\"bin\",\"exe\",\"apk\",\"flatpak\"]},{\"name\":\"Images\",\"dir\":\"Images\",\"extensions\":[\"jpg\",\"jpeg\",\"png\",\"gif\",\"webp\",\"bmp\",\"svg\",\"avif\",\"heic\",\"tiff\"]}]",
       "segments": 4,
       "bwMode": "unlimited",
       "bwCapKb": 0,
@@ -69,7 +70,14 @@
           "off"
         ],
         "defaultValue": "on",
-        "description": "Parse the final filename extension and file downloads into Video/, Music/, Documents/, Compressed/, Programs/ and Images/. Unknown extensions stay in the download folder."
+        "description": "Parse the final filename suffix and file downloads into the categories below. Unknown suffixes stay in the download folder."
+      },
+      {
+        "key": "categoryRules",
+        "type": "string",
+        "label": "Categories (JSON: name, folder, suffixes)",
+        "defaultValue": "[{\"name\":\"Video\",\"dir\":\"Video\",\"extensions\":[\"mp4\",\"mkv\",\"avi\",\"webm\",\"mov\",\"flv\",\"m4v\",\"mpeg\",\"mpg\",\"ts\"]},{\"name\":\"Music\",\"dir\":\"Music\",\"extensions\":[\"mp3\",\"flac\",\"wav\",\"m4a\",\"m4b\",\"ogg\",\"opus\",\"aac\",\"wma\"]},{\"name\":\"Documents\",\"dir\":\"Documents\",\"extensions\":[\"pdf\",\"doc\",\"docx\",\"xls\",\"xlsx\",\"ppt\",\"pptx\",\"txt\",\"md\",\"odt\",\"epub\",\"csv\"]},{\"name\":\"Compressed\",\"dir\":\"Compressed\",\"extensions\":[\"zip\",\"rar\",\"7z\",\"tar\",\"gz\",\"bz2\",\"xz\",\"zst\"]},{\"name\":\"Programs\",\"dir\":\"Programs\",\"extensions\":[\"appimage\",\"deb\",\"rpm\",\"sh\",\"bin\",\"exe\",\"apk\",\"flatpak\"]},{\"name\":\"Images\",\"dir\":\"Images\",\"extensions\":[\"jpg\",\"jpeg\",\"png\",\"gif\",\"webp\",\"bmp\",\"svg\",\"avif\",\"heic\",\"tiff\"]}]",
+        "description": "Editable in the panel. Each rule has a name, a folder relative to the download folder, and the suffixes it owns. First match wins; an empty list files everything flat."
       },
       {
         "key": "segments",
