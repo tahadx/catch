@@ -93,11 +93,11 @@ fn category_setting_files_the_download_by_extension() {
         String::from_utf8_lossy(&out.stderr)
     );
 
-    let filed = sb.base().join("documents").join("report.pdf");
+    let filed = sb.base().join("Documents").join("report.pdf");
     assert_eq!(
         std::fs::read(&filed).unwrap(),
         body,
-        "filed into documents/"
+        "filed into Documents/"
     );
     assert!(
         !sb.base().join("report.pdf").exists(),

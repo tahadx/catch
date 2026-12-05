@@ -184,7 +184,7 @@ this list.
 
 With `categories` on (the default), a finished file is filed under the download
 folder by its final filename extension, using the existing lowercase category
-names: `video`, `music`, `documents`, `compressed`, `programs`, `images`.
+names: `Video`, `Music`, `Documents`, `Compressed`, `Programs`, `Images`.
 Extensionless files and unknown extensions stay in the download folder itself.
 The table lives in `category_for()`; a server `Content-Disposition` filename is
 categorized too. Set `categories` to `off` to keep everything flat.

@@ -69,7 +69,7 @@
           "off"
         ],
         "defaultValue": "on",
-        "description": "Parse the final filename extension and file downloads into video/, music/, documents/, compressed/, programs/ and images/. Unknown extensions stay in the download folder."
+        "description": "Parse the final filename extension and file downloads into Video/, Music/, Documents/, Compressed/, Programs/ and Images/. Unknown extensions stay in the download folder."
       },
       {
         "key": "segments",

@@ -2792,7 +2792,7 @@ Panel {
                           }
 
                           Text {
-                            text: "video/ · music/ · documents/ · compressed/ · programs/ · images/"
+                            text: "Video/ · Music/ · Documents/ · Compressed/ · Programs/ · Images/"
                             color: root.dim
                             font.family: root.fontFamily
                             font.pixelSize: Style.font.caption

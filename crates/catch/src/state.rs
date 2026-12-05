@@ -126,7 +126,7 @@ pub struct Download {
 /// second copy instead of asking.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SavedFile {
-    /// Path relative to the download dir: "clip.webm", "video/clip.webm".
+    /// Path relative to the download dir: "clip.webm", "Video/clip.webm".
     pub path: String,
     #[serde(default)]
     pub kind: DownloadKind,
@@ -148,7 +148,7 @@ pub struct Ask {
     pub filename: String,
     #[serde(default)]
     pub kind: DownloadKind,
-    /// Path relative to the download dir ("programs/app.apk").
+    /// Path relative to the download dir ("Programs/app.apk").
     #[serde(default)]
     pub path: String,
     #[serde(default)]
@@ -309,7 +309,7 @@ pub fn default_download_dir() -> PathBuf {
     }
 }
 
-/// File-extension → category folder (always lowercase). Unknown
+/// File-extension → category folder (capitalized, one word). Unknown
 /// extensions return None and stay flat in the download dir.
 pub fn category_for(filename: &str) -> Option<&'static str> {
     let ext = filename.rsplit('.').next()?.to_lowercase();
@@ -317,22 +317,22 @@ pub fn category_for(filename: &str) -> Option<&'static str> {
         return None;
     }
     Some(match ext.as_str() {
-        "mp4" | "mkv" | "avi" | "webm" | "mov" | "flv" | "m4v" | "mpeg" | "mpg" | "ts" => "video",
-        "mp3" | "flac" | "wav" | "m4a" | "m4b" | "ogg" | "opus" | "aac" | "wma" => "music",
+        "mp4" | "mkv" | "avi" | "webm" | "mov" | "flv" | "m4v" | "mpeg" | "mpg" | "ts" => "Video",
+        "mp3" | "flac" | "wav" | "m4a" | "m4b" | "ogg" | "opus" | "aac" | "wma" => "Music",
         "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "md" | "odt"
-        | "epub" | "csv" => "documents",
-        "zip" | "rar" | "7z" | "tar" | "gz" | "bz2" | "xz" | "zst" => "compressed",
-        "appimage" | "deb" | "rpm" | "sh" | "bin" | "exe" | "apk" | "flatpak" => "programs",
+        | "epub" | "csv" => "Documents",
+        "zip" | "rar" | "7z" | "tar" | "gz" | "bz2" | "xz" | "zst" => "Compressed",
+        "appimage" | "deb" | "rpm" | "sh" | "bin" | "exe" | "apk" | "flatpak" => "Programs",
         "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "svg" | "avif" | "heic" | "tiff" => {
-            "images"
+            "Images"
         }
         _ => return None,
     })
 }
 
 /// Type folders are on by default: files are parsed by their final extension
-/// and filed into a lowercase subfolder (video/, music/, documents/,
-/// compressed/, programs/, images/) so a downloads folder stays navigable.
+/// and filed into a capitalized subfolder (Video/, Music/, Documents/,
+/// Compressed/, Programs/, Images/) so a downloads folder stays navigable.
 /// The widget setting `categories` turns this off; `CATCH_CATEGORIES=on|off`
 /// overrides it for one process. Unknown extensions always stay flat.
 pub fn categories_on() -> bool {
@@ -387,7 +387,7 @@ fn dir_for_enabled(base: &std::path::Path, filename: &str, on: bool) -> PathBuf 
 /// Video download dir: the video folder when categories are on.
 pub fn video_dir(base: &std::path::Path) -> PathBuf {
     if categories_on() {
-        base.join("video")
+        base.join("Video")
     } else {
         base.to_path_buf()
     }
@@ -1903,41 +1903,42 @@ mod tests {
     #[test]
     fn categories_match_spec_table() {
         for (file, cat) in [
-            ("a.mp4", "video"),
-            ("a.mkv", "video"),
-            ("a.avi", "video"),
-            ("a.webm", "video"),
-            ("a.mov", "video"),
-            ("a.flv", "video"),
-            ("a.m4v", "video"),
-            ("a.mp3", "music"),
-            ("a.flac", "music"),
-            ("a.wav", "music"),
-            ("a.m4a", "music"),
-            ("a.ogg", "music"),
-            ("a.aac", "music"),
-            ("a.pdf", "documents"),
-            ("a.doc", "documents"),
-            ("a.docx", "documents"),
-            ("a.xls", "documents"),
-            ("a.xlsx", "documents"),
-            ("a.ppt", "documents"),
-            ("a.pptx", "documents"),
-            ("a.txt", "documents"),
-            ("a.odt", "documents"),
-            ("a.zip", "compressed"),
-            ("a.rar", "compressed"),
-            ("a.7z", "compressed"),
-            ("a.tar", "compressed"),
-            ("a.gz", "compressed"),
-            ("a.bz2", "compressed"),
-            ("a.xz", "compressed"),
-            ("a.AppImage", "programs"),
-            ("a.deb", "programs"),
-            ("a.rpm", "programs"),
-            ("a.sh", "programs"),
-            ("a.bin", "programs"),
-            ("a.exe", "programs"),
+            ("a.mp4", "Video"),
+            ("a.mkv", "Video"),
+            ("a.avi", "Video"),
+            ("a.webm", "Video"),
+            ("a.mov", "Video"),
+            ("a.flv", "Video"),
+            ("a.m4v", "Video"),
+            ("a.mp3", "Music"),
+            ("a.flac", "Music"),
+            ("a.wav", "Music"),
+            ("a.m4a", "Music"),
+            ("a.ogg", "Music"),
+            ("a.aac", "Music"),
+            ("a.pdf", "Documents"),
+            ("a.doc", "Documents"),
+            ("a.docx", "Documents"),
+            ("a.xls", "Documents"),
+            ("a.xlsx", "Documents"),
+            ("a.ppt", "Documents"),
+            ("a.pptx", "Documents"),
+            ("a.txt", "Documents"),
+            ("a.odt", "Documents"),
+            ("a.zip", "Compressed"),
+            ("a.rar", "Compressed"),
+            ("a.7z", "Compressed"),
+            ("a.tar", "Compressed"),
+            ("a.gz", "Compressed"),
+            ("a.bz2", "Compressed"),
+            ("a.xz", "Compressed"),
+            ("a.AppImage", "Programs"),
+            ("a.deb", "Programs"),
+            ("a.rpm", "Programs"),
+            ("a.sh", "Programs"),
+            ("a.bin", "Programs"),
+            ("a.exe", "Programs"),
+            ("a.png", "Images"),
         ] {
             assert_eq!(category_for(file), Some(cat), "file: {file}");
         }
@@ -1967,9 +1968,9 @@ mod tests {
     }
 
     #[test]
-    fn categories_are_lowercase_and_exact() {
-        assert_eq!(category_for("MOVIE.MP4"), Some("video"));
-        assert_eq!(category_for("archive.tar.gz"), Some("compressed"));
+    fn categories_are_capitalized_and_exact() {
+        assert_eq!(category_for("MOVIE.MP4"), Some("Video"));
+        assert_eq!(category_for("archive.tar.gz"), Some("Compressed"));
         assert_eq!(category_for("noext"), None);
         assert_eq!(category_for("download-123"), None);
         assert_eq!(category_for(".hidden"), None);
@@ -1988,15 +1989,15 @@ mod tests {
     #[test]
     fn dir_for_files_by_extension_when_enabled() {
         let base = std::path::Path::new("/downloads");
-        assert_eq!(dir_for_enabled(base, "a.mp4", true), base.join("video"));
-        assert_eq!(dir_for_enabled(base, "a.mp3", true), base.join("music"));
-        assert_eq!(dir_for_enabled(base, "a.pdf", true), base.join("documents"));
+        assert_eq!(dir_for_enabled(base, "a.mp4", true), base.join("Video"));
+        assert_eq!(dir_for_enabled(base, "a.mp3", true), base.join("Music"));
+        assert_eq!(dir_for_enabled(base, "a.pdf", true), base.join("Documents"));
         assert_eq!(
             dir_for_enabled(base, "a.zip", true),
-            base.join("compressed")
+            base.join("Compressed")
         );
-        assert_eq!(dir_for_enabled(base, "a.deb", true), base.join("programs"));
-        assert_eq!(dir_for_enabled(base, "a.png", true), base.join("images"));
+        assert_eq!(dir_for_enabled(base, "a.deb", true), base.join("Programs"));
+        assert_eq!(dir_for_enabled(base, "a.png", true), base.join("Images"));
         assert_eq!(dir_for_enabled(base, "a.unknown", true), base);
     }
 
