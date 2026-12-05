@@ -564,13 +564,21 @@ fn dir_for_enabled(base: &std::path::Path, filename: &str, on: bool) -> PathBuf 
     dir_for_rules(base, filename, &rules)
 }
 
-/// Video download dir: the folder of the rule named Video when categories are
-/// on. A removed Video rule falls back to the base, never to a guessed name.
+/// Video download dir. Prefer the rule that owns mp4, so renaming the Video
+/// category does not strand yt-dlp downloads; fall back to the rule still
+/// named Video, then to the base.
 pub fn video_dir(base: &std::path::Path) -> PathBuf {
     if !categories_on() {
         return base.to_path_buf();
     }
-    let rules = category_rules();
+    video_dir_rules(base, &category_rules())
+}
+
+fn video_dir_rules(base: &std::path::Path, rules: &[CategoryRule]) -> PathBuf {
+    let by_suffix = dir_for_rules(base, "video.mp4", rules);
+    if by_suffix != base {
+        return by_suffix;
+    }
     match rules
         .iter()
         .find(|rule| rule.name.eq_ignore_ascii_case("Video"))
@@ -2184,6 +2192,18 @@ mod tests {
             base.join("Archives")
         );
         assert_eq!(dir_for_rules(base, "plain.bin", &rules), base);
+    }
+
+    #[test]
+    fn video_dir_follows_the_mp4_rule_even_after_rename() {
+        let rules = parse_category_rules(&serde_json::json!([
+            {"name":"Movies","dir":"Media/Movies","extensions":["mp4","mkv"]}
+        ]))
+        .unwrap();
+        assert_eq!(
+            video_dir_rules(std::path::Path::new("/downloads"), &rules),
+            std::path::Path::new("/downloads/Media/Movies")
+        );
     }
 
     #[test]
