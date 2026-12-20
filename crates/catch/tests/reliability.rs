@@ -916,11 +916,10 @@ fn state_and_history_files_are_owner_only() {
     }
     chmod(&dir, 0o755);
 
-    run_args(
-        &sb,
-        &["enqueue", "http://127.0.0.1:9/private.bin"],
-        Duration::from_secs(10),
-    );
+    // `clear` saves state in-process. `enqueue` also wakes the background
+    // drainer, which legitimately has state.json.tmp on disk for a moment
+    // while it writes; asserting its absence there is a race.
+    run_args(&sb, &["clear"], Duration::from_secs(10));
 
     assert_eq!(mode(&dir), 0o700, "state directory");
     assert_eq!(mode(&sb.state_path()), 0o600, "state.json");
