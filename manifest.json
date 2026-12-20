@@ -24,9 +24,12 @@
       "catchCommand": "catch",
       "downloadDir": "",
       "maxParallel": 3,
+      "categories": "on",
+      "categoryRules": "[{\"name\":\"Video\",\"dir\":\"Video\",\"extensions\":[\"mp4\",\"mkv\",\"avi\",\"webm\",\"mov\",\"flv\",\"m4v\",\"mpeg\",\"mpg\",\"ts\"]},{\"name\":\"Music\",\"dir\":\"Music\",\"extensions\":[\"mp3\",\"flac\",\"wav\",\"m4a\",\"m4b\",\"ogg\",\"opus\",\"aac\",\"wma\"]},{\"name\":\"Documents\",\"dir\":\"Documents\",\"extensions\":[\"pdf\",\"doc\",\"docx\",\"xls\",\"xlsx\",\"ppt\",\"pptx\",\"txt\",\"md\",\"odt\",\"epub\",\"csv\"]},{\"name\":\"Compressed\",\"dir\":\"Compressed\",\"extensions\":[\"zip\",\"rar\",\"7z\",\"tar\",\"gz\",\"bz2\",\"xz\",\"zst\"]},{\"name\":\"Programs\",\"dir\":\"Programs\",\"extensions\":[\"appimage\",\"deb\",\"rpm\",\"sh\",\"bin\",\"exe\",\"apk\",\"flatpak\"]},{\"name\":\"Images\",\"dir\":\"Images\",\"extensions\":[\"jpg\",\"jpeg\",\"png\",\"gif\",\"webp\",\"bmp\",\"svg\",\"avif\",\"heic\",\"tiff\"]}]",
       "segments": 4,
       "bwMode": "unlimited",
       "bwCapKb": 0,
+      "mirrors": "[{\"kind\":\"github\",\"template\":\"https://gh-proxy.com/{url}\"},{\"kind\":\"huggingface\",\"template\":\"https://hf-mirror.com/{path}\"}]",
       "schedEnabled": "off",
       "schedStart": "02:00",
       "schedStop": "06:00",
@@ -59,6 +62,24 @@
         "description": "How many files download at once; the rest wait queued."
       },
       {
+        "key": "categories",
+        "type": "enum",
+        "label": "Sort downloads by file type",
+        "options": [
+          "on",
+          "off"
+        ],
+        "defaultValue": "on",
+        "description": "Parse the final filename suffix and file downloads into the categories below. Unknown suffixes stay in the download folder."
+      },
+      {
+        "key": "categoryRules",
+        "type": "string",
+        "label": "Categories (JSON: name, folder, suffixes)",
+        "defaultValue": "[{\"name\":\"Video\",\"dir\":\"Video\",\"extensions\":[\"mp4\",\"mkv\",\"avi\",\"webm\",\"mov\",\"flv\",\"m4v\",\"mpeg\",\"mpg\",\"ts\"]},{\"name\":\"Music\",\"dir\":\"Music\",\"extensions\":[\"mp3\",\"flac\",\"wav\",\"m4a\",\"m4b\",\"ogg\",\"opus\",\"aac\",\"wma\"]},{\"name\":\"Documents\",\"dir\":\"Documents\",\"extensions\":[\"pdf\",\"doc\",\"docx\",\"xls\",\"xlsx\",\"ppt\",\"pptx\",\"txt\",\"md\",\"odt\",\"epub\",\"csv\"]},{\"name\":\"Compressed\",\"dir\":\"Compressed\",\"extensions\":[\"zip\",\"rar\",\"7z\",\"tar\",\"gz\",\"bz2\",\"xz\",\"zst\"]},{\"name\":\"Programs\",\"dir\":\"Programs\",\"extensions\":[\"appimage\",\"deb\",\"rpm\",\"sh\",\"bin\",\"exe\",\"apk\",\"flatpak\"]},{\"name\":\"Images\",\"dir\":\"Images\",\"extensions\":[\"jpg\",\"jpeg\",\"png\",\"gif\",\"webp\",\"bmp\",\"svg\",\"avif\",\"heic\",\"tiff\"]}]",
+        "description": "Editable in the panel. Each rule has a name, a folder relative to the download folder, and the suffixes it owns. First match wins; an empty list files everything flat."
+      },
+      {
         "key": "segments",
         "type": "enum",
         "label": "Connections per file",
@@ -89,6 +110,13 @@
         "label": "Bandwidth limit (KB/s, 0 = none)",
         "defaultValue": 0,
         "description": "Global download rate cap, shared by every running transfer."
+      },
+      {
+        "key": "mirrors",
+        "type": "string",
+        "label": "Mirror list (JSON: GitHub prefix / HuggingFace host)",
+        "defaultValue": "[{\"kind\":\"github\",\"template\":\"https://gh-proxy.com/{url}\"},{\"kind\":\"huggingface\",\"template\":\"https://hf-mirror.com/{path}\"}]",
+        "description": "Optional mirrors for GitHub release/source and HuggingFace resolve links. Edit the list in Catch settings; the queue keeps the original URL."
       },
       {
         "key": "schedEnabled",

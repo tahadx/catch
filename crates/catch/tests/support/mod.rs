@@ -79,7 +79,10 @@ impl Sandbox {
             .env("CATCH_MAX_ATTEMPTS", "3")
             .env("CATCH_STALL_SECS", "2")
             .env("CATCH_RESPONSE_SECS", "3")
-            .env_remove("CATCH_CATEGORIES")
+            // The suite asserts exact paths under the download dir; keep
+            // type folders off here so those assertions stay about transport,
+            // not filing. Category routing has unit coverage in state.rs.
+            .env("CATCH_CATEGORIES", "off")
             .env_remove("CATCH_TEST_KEEP");
     }
 

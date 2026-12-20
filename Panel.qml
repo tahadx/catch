@@ -37,6 +37,16 @@ Panel {
   property int cursorIndex: -1
   property var marked: ({})
   property bool showingSettings: false
+  // Optional transport mirrors. Empty by default only when the user has
+  // explicitly saved an empty list; the defaults below keep a fresh install
+  // useful without editing shell.json by hand.
+  readonly property string defaultMirrors: '[{"kind":"github","template":"https://gh-proxy.com/{url}"},{"kind":"huggingface","template":"https://hf-mirror.com/{path}"}]'
+  property var mirrorList: []
+  // One entry per category: name, folder under the download base, suffixes.
+  // The same JSON lives in manifest.json and in the backend defaults.
+  readonly property string defaultCategoryRules: '[{"name":"Video","dir":"Video","extensions":["mp4","mkv","avi","webm","mov","flv","m4v","mpeg","mpg","ts"]},{"name":"Music","dir":"Music","extensions":["mp3","flac","wav","m4a","m4b","ogg","opus","aac","wma"]},{"name":"Documents","dir":"Documents","extensions":["pdf","doc","docx","xls","xlsx","ppt","pptx","txt","md","odt","epub","csv"]},{"name":"Compressed","dir":"Compressed","extensions":["zip","rar","7z","tar","gz","bz2","xz","zst"]},{"name":"Programs","dir":"Programs","extensions":["appimage","deb","rpm","sh","bin","exe","apk","flatpak"]},{"name":"Images","dir":"Images","extensions":["jpg","jpeg","png","gif","webp","bmp","svg","avif","heic","tiff"]}]'
+  property var categoryRules: []
+  property string newMirrorKind: "github"
   // Where the panel opens: "bar" keeps the original popup under its icon;
   // top/center/left/right/bottom place it in the screen's available area.
   readonly property string uiPlacement: Model.placement(root.setting("uiPlacement", "bar"))
@@ -98,7 +108,177 @@ Panel {
 
   function toggleSettings() {
     root.hold()
+    if (!root.showingSettings) {
+      root.reloadMirrors()
+      root.reloadCategoryRules()
+    }
     root.showingSettings = !root.showingSettings
+  }
+
+
+  function parseCategoryRules(raw) {
+    var value = raw
+    if (typeof value === "string") {
+      try { value = JSON.parse(value) } catch (e) { return [] }
+    }
+    if (!Array.isArray(value)) return []
+    var out = []
+    for (var i = 0; i < value.length; i++) {
+      var item = value[i]
+      if (!item) continue
+      var name = String(item.name || "").trim()
+      if (name === "") continue
+      var dir = String(item.dir || "").trim()
+      if (dir === "") dir = name
+      var extensions = []
+      if (Array.isArray(item.extensions)) {
+        for (var j = 0; j < item.extensions.length; j++) {
+          var ext = String(item.extensions[j] || "").trim().replace(/^\.+/, "").toLowerCase()
+          if (ext !== "" && extensions.indexOf(ext) < 0) extensions.push(ext)
+        }
+      } else if (typeof item.extensions === "string") {
+        extensions = root.splitExtensions(item.extensions)
+      }
+      out.push({ name: name, dir: dir, extensions: extensions })
+    }
+    return out
+  }
+
+  function reloadCategoryRules() {
+    root.categoryRules = root.parseCategoryRules(root.setting("categoryRules", root.defaultCategoryRules))
+  }
+
+  function saveCategoryRules(list) {
+    root.categoryRules = list
+    root.writeSetting("categoryRules", JSON.stringify(list))
+  }
+
+  function splitExtensions(text) {
+    var parts = String(text || "").split(/[\s,;]+/)
+    var out = []
+    for (var i = 0; i < parts.length; i++) {
+      var ext = parts[i].trim().replace(/^\.+/, "").toLowerCase()
+      if (ext !== "" && out.indexOf(ext) < 0) out.push(ext)
+    }
+    return out
+  }
+
+  function validCategoryDir(text) {
+    var dir = String(text || "").trim()
+    if (dir === "") return true
+    if (dir.charAt(0) === "/" || dir.charAt(0) === "~" || dir.indexOf("\\") >= 0) return false
+    var parts = dir.split("/")
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i] === "" || parts[i] === "." || parts[i] === "..") return false
+    }
+    return true
+  }
+
+  function updateCategoryRule(index, field, value) {
+    if (index < 0 || index >= root.categoryRules.length) return
+    var list = root.categoryRules.slice()
+    var rule = { name: list[index].name, dir: list[index].dir, extensions: list[index].extensions.slice() }
+    if (field === "name") {
+      var name = String(value || "").trim()
+      if (name === "") {
+        root.actionError = "A category needs a name."
+        errorTimer.restart()
+        return
+      }
+      rule.name = name
+    } else if (field === "dir") {
+      var dir = String(value || "").trim()
+      if (!root.validCategoryDir(dir)) {
+        root.actionError = "Category folders must stay inside the download folder (no /, ~ or ..)."
+        errorTimer.restart()
+        return
+      }
+      rule.dir = dir === "" ? rule.name : dir
+    } else if (field === "extensions") {
+      rule.extensions = root.splitExtensions(value)
+    }
+    list[index] = rule
+    root.saveCategoryRules(list)
+  }
+
+  function addCategoryRule() {
+    var list = root.categoryRules.slice()
+    var n = 1
+    var name = "New"
+    while (list.some(function (r) { return r.name === name })) {
+      n += 1
+      name = "New " + n
+    }
+    list.push({ name: name, dir: name, extensions: [] })
+    root.saveCategoryRules(list)
+  }
+
+  function removeCategoryRule(index) {
+    if (index < 0 || index >= root.categoryRules.length) return
+    var list = root.categoryRules.slice()
+    list.splice(index, 1)
+    root.saveCategoryRules(list)
+  }
+
+  function resetCategoryRules() {
+    root.saveCategoryRules(root.parseCategoryRules(root.defaultCategoryRules))
+  }
+  function parseMirrors(raw) {
+    var value = raw
+    if (typeof value === "string") {
+      try { value = JSON.parse(value) } catch (e) { return [] }
+    }
+    if (!Array.isArray(value)) return []
+    var out = []
+    for (var i = 0; i < value.length; i++) {
+      var item = value[i]
+      if (!item || (item.kind !== "github" && item.kind !== "huggingface")) continue
+      var template = String(item.template || "").trim()
+      if (!/^https?:\/\//.test(template)) continue
+      out.push({ kind: item.kind, template: template })
+    }
+    return out
+  }
+
+  function reloadMirrors() {
+    root.mirrorList = root.parseMirrors(root.setting("mirrors", root.defaultMirrors))
+  }
+
+  function saveMirrors(list) {
+    root.mirrorList = list
+    root.writeSetting("mirrors", JSON.stringify(list))
+  }
+
+  function addMirror(kind, template) {
+    template = String(template || "").trim()
+    if (!/^https?:\/\//.test(template)) {
+      root.actionError = "A mirror must start with http:// or https://"
+      errorTimer.restart()
+      return false
+    }
+    var list = root.mirrorList.slice()
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].kind === kind && list[i].template === template) {
+        root.actionError = "That mirror is already in the list."
+        errorTimer.restart()
+        return false
+      }
+    }
+    list.push({ kind: kind, template: template })
+    root.saveMirrors(list)
+    return true
+  }
+
+  function removeMirror(index) {
+    if (index < 0 || index >= root.mirrorList.length) return
+    var list = root.mirrorList.slice()
+    list.splice(index, 1)
+    root.saveMirrors(list)
+  }
+
+  Component.onCompleted: {
+    root.reloadMirrors()
+    root.reloadCategoryRules()
   }
 
   // URL arrives as an argument: content-scoped field ids are not visible
@@ -2714,6 +2894,53 @@ Panel {
                       spacing: Style.spacing.xl
 
                       RowLayout {
+                        id: categoriesRow
+                        width: parent.width
+                        spacing: Style.spacing.xl
+
+                        Column {
+                          Layout.fillWidth: true
+                          spacing: Style.spacing.xs
+
+                          Text {
+                            text: "Sort downloads by file type"
+                            color: root.foreground
+                            font.family: root.fontFamily
+                            font.pixelSize: Style.font.body
+                          }
+
+                          Text {
+                            text: "Video/ · Music/ · Documents/ · Compressed/ · Programs/ · Images/"
+                            color: root.dim
+                            font.family: root.fontFamily
+                            font.pixelSize: Style.font.caption
+                            elide: Text.ElideRight
+                            width: parent.width
+                          }
+                        }
+
+                        PanelDropdown {
+                          id: categoriesDrop
+                          spaceItem: contentScroll
+                          spaceHeight: contentScroll.height
+                          Layout.preferredWidth: Style.space(140)
+                          Layout.preferredHeight: Style.space(30)
+                          Layout.alignment: Qt.AlignVCenter
+                          foreground: root.foreground
+                          accent: root.accent
+                          options: ["On", "Off"]
+                          value: String(root.setting("categories", "on")).toLowerCase() === "off" ? "Off" : "On"
+                          onPopupToggled: function (isOpen) {
+                            root.noteDropdown("categories", isOpen, function () { categoriesDrop.close() })
+                            if (!isOpen) keyCatcher.release()
+                          }
+                          onPicked: function (v) {
+                            root.writeSetting("categories", String(v).toLowerCase())
+                          }
+                        }
+                      }
+
+                      RowLayout {
                         id: parallelRow
                         width: parent.width
                         spacing: Style.spacing.xl
@@ -2886,6 +3113,385 @@ Panel {
                             keyCatcher.release()
                           }
                         }
+                      }
+                    }
+                  }
+
+                  PanelSectionHeader {
+                    width: parent.width
+                    text: "CATEGORIES"
+                    foreground: root.dim
+                    fontFamily: root.fontFamily
+                  }
+
+                  BorderSurface {
+                    width: parent.width
+                    radius: Style.cornerRadius
+                    color: Style.normalFillFor(root.foreground, root.accent)
+                    borderSpec: Border.controlSpec("normal", root.foreground, root.accent)
+                    implicitHeight: categoryBody.implicitHeight + Style.spacing.xl * 2
+
+                    Column {
+                      id: categoryBody
+                      anchors.left: parent.left
+                      anchors.right: parent.right
+                      anchors.top: parent.top
+                      anchors.margins: Style.spacing.xl
+                      spacing: Style.spacing.lg
+
+                      Text {
+                        width: parent.width
+                        textFormat: Text.PlainText
+                        text: "Name, folder and suffixes for each category. First matching suffix wins; folders are relative to the download folder. Unknown suffixes stay in the download folder."
+                        color: root.dim
+                        font.family: root.fontFamily
+                        font.pixelSize: Style.font.caption
+                        wrapMode: Text.Wrap
+                      }
+
+                      Repeater {
+                        model: root.categoryRules
+
+                        Column {
+                          width: parent.width
+                          spacing: Style.spacing.sm
+
+                          RowLayout {
+                            width: parent.width
+                            spacing: Style.spacing.md
+
+                            BorderSurface {
+                              Layout.preferredWidth: Style.space(132)
+                              Layout.preferredHeight: Style.space(38)
+                              radius: root.fieldRadius
+                              clip: true
+                              color: catName.activeFocus
+                                ? Style.focusFillFor(root.foreground, root.accent)
+                                : Style.controlFill(false, false, root.foreground, root.accent)
+                              borderSpec: Border.controlSpec(catName.activeFocus ? "focus" : "normal", root.foreground, root.accent)
+
+                              TextField {
+                                id: catName
+                                anchors.left: parent.left
+                                anchors.leftMargin: Style.spacing.sm + parent.borderLeft
+                                anchors.right: parent.right
+                                anchors.rightMargin: Style.spacing.sm + parent.borderRight
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: parent.height - Style.spacing.sm
+                                foreground: root.foreground
+                                accent: root.accent
+                                font.family: root.fontFamily
+                                font.pixelSize: Style.font.caption
+                                horizontalPadding: 0
+                                verticalPadding: 0
+                                placeholderTextColor: root.dim
+                                placeholderText: "Name"
+                                background: Item {}
+                                text: modelData.name
+                                Keys.onEscapePressed: function (event) {
+                                  keyCatcher.release()
+                                  event.accepted = true
+                                }
+                                Keys.onPressed: function (event) {
+                                  keyCatcher.fieldKey(catName, event)
+                                }
+                                onActiveFocusChanged: keyCatcher.syncEditing()
+                                onEditingFinished: root.updateCategoryRule(index, "name", text)
+                                onAccepted: {
+                                  root.updateCategoryRule(index, "name", text)
+                                  keyCatcher.release()
+                                }
+                              }
+                            }
+
+                            BorderSurface {
+                              Layout.fillWidth: true
+                              Layout.preferredHeight: Style.space(38)
+                              radius: root.fieldRadius
+                              clip: true
+                              color: catDir.activeFocus
+                                ? Style.focusFillFor(root.foreground, root.accent)
+                                : Style.controlFill(false, false, root.foreground, root.accent)
+                              borderSpec: Border.controlSpec(catDir.activeFocus ? "focus" : "normal", root.foreground, root.accent)
+
+                              TextField {
+                                id: catDir
+                                anchors.left: parent.left
+                                anchors.leftMargin: Style.spacing.sm + parent.borderLeft
+                                anchors.right: parent.right
+                                anchors.rightMargin: Style.spacing.sm + parent.borderRight
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: parent.height - Style.spacing.sm
+                                foreground: root.foreground
+                                accent: root.accent
+                                font.family: root.fontFamily
+                                font.pixelSize: Style.font.caption
+                                horizontalPadding: 0
+                                verticalPadding: 0
+                                placeholderTextColor: root.dim
+                                placeholderText: "Folder (empty uses the name)"
+                                background: Item {}
+                                text: modelData.dir
+                                Keys.onEscapePressed: function (event) {
+                                  keyCatcher.release()
+                                  event.accepted = true
+                                }
+                                Keys.onPressed: function (event) {
+                                  keyCatcher.fieldKey(catDir, event)
+                                }
+                                onActiveFocusChanged: keyCatcher.syncEditing()
+                                onEditingFinished: root.updateCategoryRule(index, "dir", text)
+                                onAccepted: {
+                                  root.updateCategoryRule(index, "dir", text)
+                                  keyCatcher.release()
+                                }
+                              }
+                            }
+
+                            SolidButton {
+                              Layout.preferredHeight: Style.space(30)
+                              text: "Remove"
+                              onClicked: root.removeCategoryRule(index)
+                            }
+                          }
+
+                          BorderSurface {
+                            width: parent.width
+                            height: Style.space(38)
+                            radius: root.fieldRadius
+                            clip: true
+                            color: catExt.activeFocus
+                              ? Style.focusFillFor(root.foreground, root.accent)
+                              : Style.controlFill(false, false, root.foreground, root.accent)
+                            borderSpec: Border.controlSpec(catExt.activeFocus ? "focus" : "normal", root.foreground, root.accent)
+
+                            TextField {
+                              id: catExt
+                              anchors.left: parent.left
+                              anchors.leftMargin: Style.spacing.sm + parent.borderLeft
+                              anchors.right: parent.right
+                              anchors.rightMargin: Style.spacing.sm + parent.borderRight
+                              anchors.verticalCenter: parent.verticalCenter
+                              height: parent.height - Style.spacing.sm
+                              foreground: root.foreground
+                              accent: root.accent
+                              font.family: root.fontFamily
+                              font.pixelSize: Style.font.caption
+                              horizontalPadding: 0
+                              verticalPadding: 0
+                              placeholderTextColor: root.dim
+                              placeholderText: "Suffixes, comma separated: mp4, mkv, tar.gz"
+                              background: Item {}
+                              text: modelData.extensions.join(", ")
+                              Keys.onEscapePressed: function (event) {
+                                keyCatcher.release()
+                                event.accepted = true
+                              }
+                              Keys.onPressed: function (event) {
+                                keyCatcher.fieldKey(catExt, event)
+                              }
+                              onActiveFocusChanged: keyCatcher.syncEditing()
+                              onEditingFinished: root.updateCategoryRule(index, "extensions", text)
+                              onAccepted: {
+                                root.updateCategoryRule(index, "extensions", text)
+                                keyCatcher.release()
+                              }
+                            }
+                          }
+                        }
+                      }
+
+                      Text {
+                        width: parent.width
+                        visible: root.categoryRules.length === 0
+                        textFormat: Text.PlainText
+                        text: "No categories — every finished file stays in the download folder."
+                        color: root.dim
+                        font.family: root.fontFamily
+                        font.pixelSize: Style.font.caption
+                        wrapMode: Text.Wrap
+                      }
+
+                      RowLayout {
+                        width: parent.width
+                        spacing: Style.spacing.md
+
+                        SolidButton {
+                          Layout.preferredHeight: Style.space(30)
+                          text: "+ ADD RULE"
+                          onClicked: root.addCategoryRule()
+                        }
+
+                        SolidButton {
+                          Layout.preferredHeight: Style.space(30)
+                          text: "RESET DEFAULTS"
+                          onClicked: root.resetCategoryRules()
+                        }
+                      }
+                    }
+                  }
+
+                  PanelSectionHeader {
+                    width: parent.width
+                    text: "MIRRORS"
+                    foreground: root.dim
+                    fontFamily: root.fontFamily
+                  }
+
+                  BorderSurface {
+                    width: parent.width
+                    radius: Style.cornerRadius
+                    color: Style.normalFillFor(root.foreground, root.accent)
+                    borderSpec: Border.controlSpec("normal", root.foreground, root.accent)
+                    implicitHeight: mirrorBody.implicitHeight + Style.spacing.xl * 2
+
+                    Column {
+                      id: mirrorBody
+                      anchors.left: parent.left
+                      anchors.right: parent.right
+                      anchors.top: parent.top
+                      anchors.margins: Style.spacing.xl
+                      spacing: Style.spacing.lg
+
+                      Text {
+                        width: parent.width
+                        textFormat: Text.PlainText
+                        text: "GitHub release/source and HuggingFace resolve links try these mirrors in order. The queue keeps the original URL; a dead mirror falls back to the original host."
+                        color: root.dim
+                        font.family: root.fontFamily
+                        font.pixelSize: Style.font.caption
+                        wrapMode: Text.Wrap
+                      }
+
+                      Repeater {
+                        model: root.mirrorList
+                        RowLayout {
+                          width: parent.width
+                          spacing: Style.spacing.md
+
+                          Text {
+                            Layout.preferredWidth: Style.space(104)
+                            textFormat: Text.PlainText
+                            text: modelData.kind === "github" ? "GitHub" : "HuggingFace"
+                            color: root.foreground
+                            font.family: root.fontFamily
+                            font.pixelSize: Style.font.body
+                          }
+
+                          Text {
+                            Layout.fillWidth: true
+                            textFormat: Text.PlainText
+                            text: modelData.template
+                            color: root.dim
+                            elide: Text.ElideMiddle
+                            font.family: root.fontFamily
+                            font.pixelSize: Style.font.caption
+                          }
+
+                          SolidButton {
+                            Layout.preferredHeight: Style.space(28)
+                            text: "Remove"
+                            onClicked: root.removeMirror(index)
+                          }
+                        }
+                      }
+
+                      Text {
+                        width: parent.width
+                        visible: root.mirrorList.length === 0
+                        textFormat: Text.PlainText
+                        text: "No mirrors — links go straight to the original host."
+                        color: root.dim
+                        font.family: root.fontFamily
+                        font.pixelSize: Style.font.caption
+                        wrapMode: Text.Wrap
+                      }
+
+                      RowLayout {
+                        width: parent.width
+                        spacing: Style.spacing.md
+
+                        PanelDropdown {
+                          id: mirrorKindDrop
+                          spaceItem: contentScroll
+                          spaceHeight: contentScroll.height
+                          Layout.preferredWidth: Style.space(128)
+                          Layout.preferredHeight: Style.space(30)
+                          Layout.alignment: Qt.AlignVCenter
+                          foreground: root.foreground
+                          accent: root.accent
+                          options: [
+                            { value: "github", label: "GitHub" },
+                            { value: "huggingface", label: "HuggingFace" }
+                          ]
+                          value: root.newMirrorKind
+                          onPopupToggled: function (isOpen) {
+                            root.noteDropdown("mirrorKind", isOpen, function () { mirrorKindDrop.close() })
+                            if (!isOpen) keyCatcher.release()
+                          }
+                          onPicked: function (v) { root.newMirrorKind = v }
+                        }
+
+                        BorderSurface {
+                          Layout.fillWidth: true
+                          Layout.preferredHeight: Style.space(40)
+                          radius: root.fieldRadius
+                          clip: true
+                          color: mirrorField.activeFocus
+                            ? Style.focusFillFor(root.foreground, root.accent)
+                            : Style.controlFill(false, false, root.foreground, root.accent)
+                          borderSpec: Border.controlSpec(mirrorField.activeFocus ? "focus" : "normal", root.foreground, root.accent)
+
+                          TextField {
+                            id: mirrorField
+                            anchors.left: parent.left
+                            anchors.leftMargin: Style.spacing.lg + parent.borderLeft
+                            anchors.right: parent.right
+                            anchors.rightMargin: Style.spacing.sm
+                            anchors.verticalCenter: parent.verticalCenter
+                            height: parent.height - Style.spacing.sm
+                            foreground: root.foreground
+                            accent: root.accent
+                            font.family: root.fontFamily
+                            horizontalPadding: 0
+                            verticalPadding: 0
+                            placeholderTextColor: root.dim
+                            placeholderText: "https://mirror.example/{url}"
+                            background: Item {}
+                            text: ""
+                            Keys.onEscapePressed: function (event) {
+                              keyCatcher.release()
+                              event.accepted = true
+                            }
+                            Keys.onPressed: function (event) {
+                              keyCatcher.fieldKey(mirrorField, event)
+                            }
+                            onActiveFocusChanged: keyCatcher.syncEditing()
+                            onAccepted: {
+                              if (root.addMirror(root.newMirrorKind, mirrorField.text)) mirrorField.text = ""
+                              keyCatcher.release()
+                            }
+                          }
+                        }
+
+                        SolidButton {
+                          Layout.preferredHeight: Style.space(40)
+                          text: "Add"
+                          onClicked: {
+                            if (root.addMirror(root.newMirrorKind, mirrorField.text)) mirrorField.text = ""
+                            keyCatcher.release()
+                          }
+                        }
+                      }
+
+                      Text {
+                        width: parent.width
+                        textFormat: Text.PlainText
+                        text: "Use {url} for the whole link or {path} for the path after the host. A bare base URL gets the right placeholder for its type."
+                        color: root.dim
+                        font.family: root.fontFamily
+                        font.pixelSize: Style.font.caption
+                        wrapMode: Text.Wrap
                       }
                     }
                   }
